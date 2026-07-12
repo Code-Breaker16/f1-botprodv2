@@ -907,17 +907,50 @@ class NormalResultView(View):
                     self.data
                 )
 
-                execute_commit("""
-                INSERT INTO scores (user_id, points)
-                VALUES (%s,%s)
-                ON CONFLICT (user_id)
-                DO UPDATE SET
-                points = scores.points + EXCLUDED.points
-                """, (
-                    r[0],
-                    pts
-                ))
+                exact_podium = int(
+                    pred[1] == self.data["p1"] and
+                    pred[2] == self.data["p2"] and
+                    pred[3] == self.data["p3"]
+                )
 
+                correct_p1 = int(
+                    pred[1] == self.data["p1"]
+                )
+
+                correct_pole = int(
+                    pred[0] == self.data["pole"]
+                )
+
+                execute_commit(
+                    """
+                    INSERT INTO scores
+                    (
+                        user_id,
+                        points,
+                        exact_podiums,
+                        correct_p1,
+                        correct_pole
+                    )
+                    VALUES (%s,%s,%s,%s,%s)
+
+                    ON CONFLICT (user_id)
+
+                    DO UPDATE SET
+
+                        points = scores.points + EXCLUDED.points,
+                        exact_podiums = scores.exact_podiums + EXCLUDED.exact_podiums,
+                        correct_p1 = scores.correct_p1 + EXCLUDED.correct_p1,
+                        correct_pole = scores.correct_pole + EXCLUDED.correct_pole
+                    """,
+                    (
+                        r[0],
+                        pts,
+                        exact_podium,
+                        correct_p1,
+                        correct_pole
+                    )
+                )
+                
             execute_commit(
                 "UPDATE races SET status='scored' WHERE race=%s",
                 (race,)
@@ -1173,17 +1206,54 @@ class SprintResultStep2View(View):
                     sprint=True
                 )
 
+                exact_podium = int(
+                    pred[2] == self.data["p1"] and
+                    pred[3] == self.data["p2"] and
+                    pred[4] == self.data["p3"]
+                )
+
+                correct_p1 = int(
+                    pred[2] == self.data["p1"]
+                )
+
+                correct_pole = int(
+                    pred[1] == self.data["pole"]
+                )
+
+                correct_sprint_winner = int(
+                    pred[0] == self.data["sprint_winner"]
+                )
+
                 execute_commit(
                     """
-                    INSERT INTO scores (user_id, points)
-                    VALUES (%s,%s)
+                    INSERT INTO scores
+                    (
+                        user_id,
+                        points,
+                        exact_podiums,
+                        correct_p1,
+                        correct_pole,
+                        correct_sprint_winner
+                    )
+                    VALUES (%s,%s,%s,%s,%s,%s)
+
                     ON CONFLICT (user_id)
+
                     DO UPDATE SET
-                    points = scores.points + EXCLUDED.points
+
+                        points = scores.points + EXCLUDED.points,
+                        exact_podiums = scores.exact_podiums + EXCLUDED.exact_podiums,
+                        correct_p1 = scores.correct_p1 + EXCLUDED.correct_p1,
+                        correct_pole = scores.correct_pole + EXCLUDED.correct_pole,
+                        correct_sprint_winner = scores.correct_sprint_winner + EXCLUDED.correct_sprint_winner
                     """,
                     (
                         r[0],
-                        pts
+                        pts,
+                        exact_podium,
+                        correct_p1,
+                        correct_pole,
+                        correct_sprint_winner
                     )
                 )
 
@@ -1252,9 +1322,16 @@ async def leaderboard(i: discord.Interaction):
     
 
     rows = fetchall("""
-    SELECT user_id, points
+    SELECT
+        user_id,
+        points
     FROM scores
-    ORDER BY points DESC
+    ORDER BY
+        points DESC,
+        exact_podiums DESC,
+        correct_p1 DESC,
+        correct_pole DESC,
+        correct_sprint_winner DESC
     LIMIT 10
     """)
     
@@ -1286,16 +1363,34 @@ async def mystats(i: discord.Interaction):
     uid = str(i.user.id)
 
     row = fetchone(
-        "SELECT points FROM scores WHERE user_id=%s",
+        """
+        SELECT
+            points,
+            exact_podiums,
+            correct_p1,
+            correct_pole,
+            correct_sprint_winner
+        FROM scores
+        WHERE user_id=%s
+        """,
         (uid,)
     )
 
     points = row[0] if row else 0
+    podiums = row[1] if row else 0
+    wins = row[2] if row else 0
+    poles = row[3] if row else 0
+    sprint = row[4] if row else 0
 
     rows = fetchall("""
     SELECT user_id
     FROM scores
-    ORDER BY points DESC
+    ORDER BY
+        points DESC,
+        exact_podiums DESC,
+        correct_p1 DESC,
+        correct_pole DESC,
+        correct_sprint_winner DESC
     """)
 
     rank = 1
@@ -1322,6 +1417,30 @@ async def mystats(i: discord.Interaction):
         name="Rank",
         value=f"#{rank}",
         inline=False
+    )
+    
+    embed.add_field(
+    name="🏆 Exact Podiums",
+    value=str(podiums),
+    inline=True
+    )
+
+    embed.add_field(
+        name="🥇 Correct Winners",
+        value=str(wins),
+        inline=True
+    )
+
+    embed.add_field(
+        name="🏁 Correct Poles",
+        value=str(poles),
+        inline=True
+    )
+
+    embed.add_field(
+        name="⚡ Correct Sprint Winners",
+        value=str(sprint),
+        inline=True
     )
 
     await i.response.send_message(
@@ -1455,7 +1574,12 @@ async def rank(
     rows = fetchall("""
     SELECT user_id
     FROM scores
-    ORDER BY points DESC
+    ORDER BY
+        points DESC,
+        exact_podiums DESC,
+        correct_p1 DESC,
+        correct_pole DESC,
+        correct_sprint_winner DESC
     """)
 
     rank = 1
